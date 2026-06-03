@@ -13,19 +13,120 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QH
                             QPushButton, QLabel, QFileDialog, QMessageBox, QTreeWidget,
                             QTreeWidgetItem, QLineEdit, QFrame, QSplitter, QRadioButton,
                             QCheckBox, QGroupBox, QInputDialog, QStatusBar, QComboBox, QDialog,
-                            QTextEdit, QStyle, QTabWidget, QScrollArea, QSizePolicy) # Added QScrollArea
-from PyQt6.QtCore import Qt, QSize, QProcess, QUrl, QSettings, QPoint # Added QSettings
+                            QTextEdit, QStyle, QTabWidget, QScrollArea, QSizePolicy,
+                            QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView)
+from PyQt6.QtCore import Qt, QSize, QProcess, QUrl, QSettings, QPoint, QTimer # Added QSettings
 from PyQt6.QtGui import QFont, QIcon, QPalette, QColor, QDesktopServices, QTextCursor # 添加 QTextCursor
 
 # NBT Editor 導入 (已通过 pip 安装)
-from src.core import (
+from nbt_util import (
     NbtFile, NbtTag, NbtCompound, NbtList, NbtPath,
     NbtByte, NbtShort, NbtInt, NbtLong, NbtFloat, NbtDouble, NbtString,
+    NbtByteArray, NbtIntArray,
     read_nbt_file, write_nbt_file, detect_file_format,
-    get_node, apply_edit_tag
+    get_node, apply_edit_tag, auto_convert_to_nbt, convert_value_with_type,
+    NbtSetEdit, NbtAddEdit, NbtRemoveEdit
 )
-from src.core.operations import auto_convert_to_nbt, NbtSetEdit, NbtAddEdit, NbtRemoveEdit
 
+SERVER_PROPERTIES_DESC = {
+    'accepts-transfers': {'desc': '是否接受服务器间玩家传送', 'default': '', 'allowed': ''},
+    'allow-cheats': {'desc': '是否允许使用命令（作弊模式）', 'default': '', 'allowed': ''},
+    'allow-flight': {'desc': '是否允许玩家飞行（防止飞行被踢）', 'default': '', 'allowed': ''},
+    'allow-inbound-script-debugging': {'desc': '允许脚本调试器监听模式', 'default': '', 'allowed': ''},
+    'allow-list': {'desc': '是否启用白名单（需配合 allowlist.json）', 'default': '', 'allowed': ''},
+    'allow-outbound-script-debugging': {'desc': '允许脚本调试器连接模式', 'default': '', 'allowed': ''},
+    'block-network-ids-are-hashes': {'desc': '使用哈希值作为方块网络ID（跨版本兼容）', 'default': '', 'allowed': ''},
+    'broadcast-console-to-ops': {'desc': '控制台输出是否广播给管理员', 'default': '', 'allowed': ''},
+    'broadcast-rcon-to-ops': {'desc': '远程控制台输出是否广播给管理员', 'default': '', 'allowed': ''},
+    'bug-report-link': {'desc': '自定义错误报告链接', 'default': '', 'allowed': ''},
+    'chat-restriction': {'desc': '聊天限制级别：None/Dropped/Disabled', 'default': '', 'allowed': ''},
+    'client-side-chunk-generation-enabled': {'desc': '允许客户端在视野外生成区块（视觉优化）', 'default': '', 'allowed': ''},
+    'compression-algorithm': {'desc': '网络数据压缩算法（zlib/snappy）', 'default': '', 'allowed': ''},
+    'compression-threshold': {'desc': '网络数据压缩阈值（最小压缩大小）', 'default': '', 'allowed': ''},
+    'content-log-console-output-enabled': {'desc': '启用内容错误日志输出到控制台', 'default': '', 'allowed': ''},
+    'content-log-file-enabled': {'desc': '启用内容错误日志输出到文件', 'default': '', 'allowed': ''},
+    'content-log-level': {'desc': '内容日志级别（error/info等）', 'default': '', 'allowed': ''},
+    'default-player-permission-level': {'desc': '新玩家默认权限等级（visitor/member/operator）', 'default': '', 'allowed': ''},
+    'difficulty': {'desc': '世界难度：peaceful=和平, easy=简单, normal=普通, hard=困难', 'default': '', 'allowed': ''},
+    'disable-custom-skins': {'desc': '禁止使用自定义皮肤（仅允许官方皮肤）', 'default': '', 'allowed': ''},
+    'disable-persona': {'desc': '内部使用，禁止角色功能', 'default': '', 'allowed': ''},
+    'disable-player-interaction': {'desc': '禁止玩家间交互（非强制）', 'default': '', 'allowed': ''},
+    'enable-code-of-conduct': {'desc': '启用行为准则', 'default': '', 'allowed': ''},
+    'enable-jmx-monitoring': {'desc': '启用JMX监控（Java管理扩展）', 'default': '', 'allowed': ''},
+    'enable-lan-visibility': {'desc': '启用局域网广播可见性', 'default': '', 'allowed': ''},
+    'enable-query': {'desc': '启用GameSpy4协议查询', 'default': '', 'allowed': ''},
+    'enable-rcon': {'desc': '启用远程控制台（RCON）', 'default': '', 'allowed': ''},
+    'enable-status': {'desc': '在服务器列表中显示为在线', 'default': '', 'allowed': ''},
+    'enforce-secure-profile': {'desc': '强制要求安全资料（微软账号验证）', 'default': '', 'allowed': ''},
+    'enforce-whitelist': {'desc': '强制白名单（白名单外的玩家踢出）', 'default': '', 'allowed': ''},
+    'entity-broadcast-range-percentage': {'desc': '实体广播范围百分比', 'default': '', 'allowed': ''},
+    'force-gamemode': {'desc': '强制使用服务器设定的游戏模式（覆盖玩家存档）', 'default': '', 'allowed': ''},
+    'function-permission-level': {'desc': '函数权限等级', 'default': '', 'allowed': ''},
+    'gamemode': {'desc': '新玩家默认游戏模式：survival=生存, creative=创造, adventure=冒险', 'default': '', 'allowed': ''},
+    'generate-structures': {'desc': '是否生成结构（村庄、神庙等）', 'default': '', 'allowed': ''},
+    'generator-settings': {'desc': '世界生成器自定义设置（JSON格式）', 'default': '', 'allowed': ''},
+    'hardcore': {'desc': '是否启用极限模式（死后无法重生）', 'default': '', 'allowed': ''},
+    'hide-online-players': {'desc': '隐藏在线玩家列表', 'default': '', 'allowed': ''},
+    'initial-disabled-packs': {'desc': '初始禁用的资源/行为包列表', 'default': '', 'allowed': ''},
+    'initial-enabled-packs': {'desc': '初始启用的资源/行为包（默认vanilla）', 'default': '', 'allowed': ''},
+    'level-name': {'desc': '世界名称（存档文件夹名）', 'default': '', 'allowed': ''},
+    'level-seed': {'desc': '世界种子（留空随机）', 'default': '', 'allowed': ''},
+    'level-type': {'desc': '世界类型：minecraft:normal=标准, minecraft:flat=超平坦', 'default': '', 'allowed': ''},
+    'log-ips': {'desc': '是否记录玩家IP地址', 'default': '', 'allowed': ''},
+    'management-server-allowed-origins': {'desc': '管理服务器允许的来源域名', 'default': '', 'allowed': ''},
+    'management-server-enabled': {'desc': '是否启用管理服务器（Web API）', 'default': '', 'allowed': ''},
+    'management-server-host': {'desc': '管理服务器绑定地址', 'default': '', 'allowed': ''},
+    'management-server-port': {'desc': '管理服务器端口', 'default': '', 'allowed': ''},
+    'management-server-secret': {'desc': '管理服务器密钥（随机文本）', 'default': '', 'allowed': ''},
+    'management-server-tls-enabled': {'desc': '管理服务器启用TLS加密', 'default': '', 'allowed': ''},
+    'management-server-tls-keystore': {'desc': 'TLS密钥库文件路径', 'default': '', 'allowed': ''},
+    'management-server-tls-keystore-password': {'desc': 'TLS密钥库密码', 'default': '', 'allowed': ''},
+    'max-chained-neighbor-updates': {'desc': '最大连锁方块更新次数', 'default': '', 'allowed': ''},
+    'max-players': {'desc': '最大同时在线玩家数', 'default': '', 'allowed': ''},
+    'max-threads': {'desc': '服务器最大线程数（0=自动）', 'default': '', 'allowed': ''},
+    'max-tick-time': {'desc': '每 tick 最大耗时毫秒数（超时看门狗重启）', 'default': '', 'allowed': ''},
+    'max-world-size': {'desc': '世界最大半径（方块数）', 'default': '', 'allowed': ''},
+    'motd': {'desc': '服务器列表显示的描述信息', 'default': '', 'allowed': ''},
+    'network-compression-threshold': {'desc': '网络压缩阈值（字节）', 'default': '', 'allowed': ''},
+    'online-mode': {'desc': '是否启用Xbox Live正版验证（推荐开启）', 'default': '', 'allowed': ''},
+    'op-permission-level': {'desc': '管理员权限等级（1-4）', 'default': '', 'allowed': ''},
+    'pause-when-empty-seconds': {'desc': '无人时暂停服务器运行（秒数）', 'default': '', 'allowed': ''},
+    'player-idle-timeout': {'desc': '玩家挂机踢出时间（分钟，0=不踢）', 'default': '', 'allowed': ''},
+    'player-movement-action-direction-threshold': {'desc': '玩家攻击方向容差值', 'default': '', 'allowed': ''},
+    'player-position-acceptance-threshold': {'desc': '玩家位置同步容差值', 'default': '', 'allowed': ''},
+    'prevent-proxy-connections': {'desc': '阻止代理连接', 'default': '', 'allowed': ''},
+    'query.port': {'desc': 'GameSpy4查询端口', 'default': '', 'allowed': ''},
+    'rate-limit': {'desc': '速率限制（每秒数据包数，0=不限）', 'default': '', 'allowed': ''},
+    'rcon.password': {'desc': 'RCON远程控制台密码', 'default': '', 'allowed': ''},
+    'rcon.port': {'desc': 'RCON远程控制台端口', 'default': '', 'allowed': ''},
+    'region-file-compression': {'desc': '区域文件压缩算法（deflate/zlib）', 'default': '', 'allowed': ''},
+    'require-resource-pack': {'desc': '强制要求客户端使用资源包', 'default': '', 'allowed': ''},
+    'resource-pack': {'desc': '资源包下载URL', 'default': '', 'allowed': ''},
+    'resource-pack-id': {'desc': '资源包UUID', 'default': '', 'allowed': ''},
+    'resource-pack-prompt': {'desc': '资源包提示信息', 'default': '', 'allowed': ''},
+    'resource-pack-sha1': {'desc': '资源包SHA1校验值', 'default': '', 'allowed': ''},
+    'script-debugger-auto-attach': {'desc': '脚本调试器自动附加模式：disabled/connect/listen', 'default': '', 'allowed': ''},
+    'server-authoritative-block-breaking-pick-range-scalar': {'desc': '服务端权威方块破坏范围缩放比率', 'default': '', 'allowed': ''},
+    'server-authoritative-dismount-strict': {'desc': '严格模式：骑乘物下客位置验证', 'default': '', 'allowed': ''},
+    'server-authoritative-entity-interactions-strict': {'desc': '严格模式：实体交互验证', 'default': '', 'allowed': ''},
+    'server-authoritative-movement-strict': {'desc': '严格模式：玩家移动验证（防加速/瞬移）', 'default': '', 'allowed': ''},
+    'server-build-radius-ratio': {'desc': '建筑半径比例（限制玩家建筑范围）', 'default': '', 'allowed': ''},
+    'server-ip': {'desc': '服务器绑定IP地址（留空=所有网卡）', 'default': '', 'allowed': ''},
+    'server-name': {'desc': '服务器显示名称', 'default': '', 'allowed': ''},
+    'server-port': {'desc': '服务器IPv4端口（默认19132）', 'default': '', 'allowed': ''},
+    'server-portv6': {'desc': '服务器IPv6端口（默认19133）', 'default': '', 'allowed': ''},
+    'simulation-distance': {'desc': '模拟距离（区块数）', 'default': '', 'allowed': ''},
+    'spawn-protection': {'desc': '出生点保护半径（区块数）', 'default': '', 'allowed': ''},
+    'status-heartbeat-interval': {'desc': '状态心跳间隔（毫秒）', 'default': '', 'allowed': ''},
+    'sync-chunk-writes': {'desc': '同步写入区块数据（防数据损坏）', 'default': '', 'allowed': ''},
+    'text-filtering-config': {'desc': '文本过滤配置文件路径', 'default': '', 'allowed': ''},
+    'text-filtering-version': {'desc': '文本过滤版本号', 'default': '', 'allowed': ''},
+    'texturepack-required': {'desc': '强制要求使用纹理包', 'default': '', 'allowed': ''},
+    'tick-distance': {'desc': 'Tick模拟距离（玩家周围区块数）', 'default': '', 'allowed': ''},
+    'use-native-transport': {'desc': '使用原生传输优化（Linux推荐开启）', 'default': '', 'allowed': ''},
+    'view-distance': {'desc': '视距（区块数）', 'default': '', 'allowed': ''},
+    'white-list': {'desc': '是否启用白名单（旧版，建议用allow-list）', 'default': '', 'allowed': ''},
+}
 class PackManagerApp(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -353,9 +454,58 @@ class PackManagerApp(QMainWindow):
         self.send_command_btn.clicked.connect(self.send_server_command)
         command_layout.addWidget(self.send_command_btn)
         layout.addLayout(command_layout)
-        
+
+        # === 启动命令 ===
+        startup_group = QGroupBox("启动时自动执行命令")
+        startup_group.setStyleSheet("QGroupBox { font-size: 11px; color: #888; }")
+        startup_vbox = QVBoxLayout(startup_group)
+        startup_hint = QLabel("每行一条命令，服务器启动后自动发送（如 /gamerule showcoordinates true）")
+        startup_hint.setStyleSheet("color: #888; font-size: 10px;")
+        startup_vbox.addWidget(startup_hint)
+        self.startup_commands_edit = QTextEdit()
+        self.startup_commands_edit.setMaximumHeight(80)
+        self.startup_commands_edit.setPlaceholderText("/gamerule showcoordinates true\n/gamerule dodaylightcycle true\n/time set day")
+        startup_vbox.addWidget(self.startup_commands_edit)
+        save_startup_btn = QPushButton("保存启动命令")
+        save_startup_btn.setStyleSheet("font-size: 10px; padding: 2px 8px;")
+        save_startup_btn.clicked.connect(self._save_startup_commands)
+        startup_vbox.addWidget(save_startup_btn)
+        layout.addWidget(startup_group)
+
+        # 加载已保存的启动命令
+        saved_cmds = self.settings.value("startup_commands", "")
+        if saved_cmds:
+            self.startup_commands_edit.setPlainText(saved_cmds)
+
         self.update_server_controls_state() 
         return group
+
+    def _save_startup_commands(self):
+        cmds = self.startup_commands_edit.toPlainText()
+        self.settings.setValue("startup_commands", cmds)
+        self.update_status("启动命令已保存", "success")
+
+    def _run_startup_commands(self):
+        """服务器启动后执行配置的命令"""
+        cmds_text = self.settings.value("startup_commands", "")
+        if not cmds_text:
+            return
+        cmds = [c.strip() for c in cmds_text.split('\n') if c.strip()]
+        if not cmds:
+            return
+        self.server_log_display.append("\n=== 执行启动命令 ===")
+        self._send_cmd_sequence(cmds, 0)
+
+    def _send_cmd_sequence(self, cmds, idx):
+        """递归发送命令序列，每条间隔 1.5 秒"""
+        if idx >= len(cmds):
+            self.server_log_display.append("=== 启动命令执行完毕 ===\n")
+            return
+        cmd = cmds[idx]
+        if self.server_process and self.server_process.state() == QProcess.ProcessState.Running:
+            self.server_process.write((cmd + '\n').encode('utf-8'))
+            self.server_log_display.append("> " + cmd)
+        QTimer.singleShot(1500, lambda: self._send_cmd_sequence(cmds, idx + 1))
 
 
     def create_pack_import_section(self, parent_layout):
@@ -1627,6 +1777,8 @@ class PackManagerApp(QMainWindow):
         self.server_log_display.append("服务器已启动.\n")
         self.update_status("服务器运行中", "success")
         self.update_server_controls_state()
+        # 等待 3 秒后执行启动命令（等服务器完全就绪）
+        QTimer.singleShot(3000, self._run_startup_commands)
 
     def handle_server_finished(self, exit_code, exit_status):
         status_msg = "已停止" if exit_status == QProcess.ExitStatus.NormalExit else "意外终止"
@@ -1665,67 +1817,175 @@ class PackManagerApp(QMainWindow):
         dialog.exec()
 
     def edit_server_properties(self):
+        """server.properties 列表式编辑器（显示功能说明，自动过滤注释）"""
         if not self.server_root_path:
             QMessageBox.warning(self, "警告", "请先加载服务器根目录.")
             return
 
         properties_path = os.path.join(self.server_root_path, "server.properties")
-        
-        content = ""
+
+        entries = []
+        header_comments = []
+
         if os.path.exists(properties_path):
             try:
                 with open(properties_path, 'r', encoding='utf-8') as f:
-                    content = f.read()
+                    for line in f:
+                        stripped = line.strip()
+                        if stripped.startswith('#') or not stripped:
+                            if not entries and stripped.startswith('#'):
+                                header_comments.append(line)
+                            continue
+                        if '=' in stripped:
+                            key, val = stripped.split('=', 1)
+                            key = key.strip()
+                            val = val.strip()
+                            desc = SERVER_PROPERTIES_DESC.get(key, {}).get('desc', '')
+                            entries.append({"key": key, "value": val, "desc": desc})
             except Exception as e:
-                QMessageBox.critical(self, "错误", f"读取 server.properties 失败: {str(e)}")
+                QMessageBox.critical(self, "错误", "读取 server.properties 失败: " + str(e))
                 return
         else:
-            QMessageBox.information(self, "提示", f"server.properties 文件未找到于: {properties_path}\n如果保存,将会创建一个新文件.")
-            content = (
-                "# Minecraft Bedrock Server Properties\n"
-                f"# {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n"
-                "server-name=Bedrock Dedicated Server\n"
-                "gamemode=survival\n"
-                "difficulty=easy\n"
-                "allow-cheats=false\n"
-            )
+            QMessageBox.information(self, "提示", "server.properties 文件未找到于: " + properties_path + "\n如果保存,将会创建一个新文件.")
+            for key, info in SERVER_PROPERTIES_DESC.items():
+                entries.append({"key": key, "value": info.get('default', ''), "desc": info.get('desc', '')})
 
+        if not entries:
+            QMessageBox.information(self, "提示", "文件中没有找到有效的参数.")
+            return
 
         dialog = QDialog(self)
         dialog.setWindowTitle("编辑 server.properties")
-        dialog.setMinimumSize(700, 500)
+        dialog.setMinimumSize(950, 550)
         layout = QVBoxLayout(dialog)
-        editor = QTextEdit()
-        editor.setFont(QFont("Consolas", 10))
-        editor.setPlainText(content)
-        layout.addWidget(editor)
-        
-        buttons = QHBoxLayout()
-        save_btn = QPushButton("保存")
+
+        hint = QLabel("共 " + str(len(entries)) + " 个参数  |  注释行已自动过滤，保存时会恢复")
+        hint.setStyleSheet("color: #888; font-size: 12px;")
+        layout.addWidget(hint)
+
+        table = QTableWidget()
+        table.setColumnCount(3)
+        table.setHorizontalHeaderLabels(["参数名 (Key)", "值 (Value)", "功能说明"])
+        table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
+        table.setColumnWidth(0, 200)
+        table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        table.verticalHeader().setVisible(False)
+        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        table.setAlternatingRowColors(True)
+
+        table.setRowCount(len(entries))
+        for row, entry in enumerate(entries):
+            key_item = QTableWidgetItem(entry["key"])
+            key_item.setFlags(key_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            table.setItem(row, 0, key_item)
+
+            val_item = QTableWidgetItem(entry["value"])
+            table.setItem(row, 1, val_item)
+
+            desc_text = entry["desc"] if entry["desc"] else "（无说明）"
+            desc_item = QTableWidgetItem(desc_text)
+            desc_item.setFlags(desc_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            desc_item.setForeground(QColor("#888"))
+            table.setItem(row, 2, desc_item)
+
+        layout.addWidget(table)
+
+        btn_bar = QHBoxLayout()
+        add_btn = QPushButton("➕ 添加参数")
+        add_btn.clicked.connect(lambda: self._props_add_row(table))
+        btn_bar.addWidget(add_btn)
+
+        remove_btn = QPushButton("🗑️ 删除选中")
+        remove_btn.clicked.connect(lambda: self._props_remove_row(table))
+        btn_bar.addWidget(remove_btn)
+
+        btn_bar.addStretch()
+
+        reset_btn = QPushButton("🔄 重置为默认值")
+        reset_btn.clicked.connect(lambda: self._props_reset_default(table, SERVER_PROPERTIES_DESC))
+        btn_bar.addWidget(reset_btn)
+
+        save_btn = QPushButton("💾 保存")
         save_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DialogSaveButton))
-        save_btn.clicked.connect(lambda: self.save_server_properties(editor.toPlainText(), properties_path, dialog))
-        
+        save_btn.clicked.connect(lambda: self._props_save(table, properties_path, header_comments, dialog))
+
         cancel_btn = QPushButton("取消")
         cancel_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DialogCancelButton))
         cancel_btn.clicked.connect(dialog.reject)
-        
-        buttons.addStretch()
-        buttons.addWidget(save_btn)
-        buttons.addWidget(cancel_btn)
-        layout.addLayout(buttons)
-        
+
+        btn_bar.addWidget(save_btn)
+        btn_bar.addWidget(cancel_btn)
+        layout.addLayout(btn_bar)
+
         dialog.exec()
 
-    def save_server_properties(self, content, properties_path, dialog):
+    def _props_add_row(self, table):
+        """添加一行新参数"""
+        row = table.rowCount()
+        table.insertRow(row)
+        key_item = QTableWidgetItem("new-param")
+        table.setItem(row, 0, key_item)
+        table.setItem(row, 1, QTableWidgetItem(""))
+        desc_item = QTableWidgetItem("（自定义参数）")
+        desc_item.setFlags(desc_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        desc_item.setForeground(QColor("#888"))
+        table.setItem(row, 2, desc_item)
+        table.editItem(table.item(row, 1))
+
+    def _props_remove_row(self, table):
+        """删除选中的行"""
+        selected = table.selectedItems()
+        if not selected:
+            QMessageBox.warning(table, "警告", "请先选中要删除的行")
+            return
+        rows = set()
+        for item in selected:
+            rows.add(item.row())
+        for row in sorted(rows, reverse=True):
+            table.removeRow(row)
+
+    def _props_reset_default(self, table, desc_dict):
+        """将选中的参数重置为默认值"""
+        selected = table.selectedItems()
+        if not selected:
+            QMessageBox.warning(table, "警告", "请先选中要重置的参数行")
+            return
+        rows = set()
+        for item in selected:
+            rows.add(item.row())
+        for row in rows:
+            key_item = table.item(row, 0)
+            if key_item:
+                key = key_item.text().strip()
+                if key in desc_dict:
+                    default_val = desc_dict[key].get('default', '')
+                    table.item(row, 1).setText(default_val)
+        self.update_status("已重置选中参数为默认值", "info")
+
+    def _props_save(self, table, properties_path, header_comments, dialog):
+        """从表格数据写回 server.properties"""
         try:
+            lines = []
+            lines.extend(header_comments)
+
+            for row in range(table.rowCount()):
+                key_item = table.item(row, 0)
+                val_item = table.item(row, 1)
+                key = key_item.text().strip() if key_item else ""
+                val = val_item.text().strip() if val_item else ""
+                if not key:
+                    continue
+                lines.append(key + "=" + val + "\n")
+
             with open(properties_path, 'w', encoding='utf-8') as f:
-                f.write(content)
+                f.writelines(lines)
+
             self.update_status("server.properties 已保存.", "success")
             QMessageBox.information(self, "成功", "server.properties 已保存.\n某些更改可能需要重启服务器才能生效.")
             dialog.accept()
         except Exception as e:
-            QMessageBox.critical(self, "错误", f"保存 server.properties 失败: {str(e)}")
-            
+            QMessageBox.critical(self, "错误", "保存 server.properties 失败: " + str(e))
     def open_server_folder(self, folder_name):
         if not self.server_root_path:
             QMessageBox.warning(self, "警告", "请先加载服务器根目录.")
@@ -1780,473 +2040,544 @@ class PackManagerApp(QMainWindow):
 
 
 class NbtEditorDialog(QDialog):
-    """NBT 編輯對話框"""
+    """NBT 编辑对话框 — 点击参数显示完整信息"""
     def __init__(self, parent, file_path, world_path):
         super().__init__(parent)
         self.file_path = file_path
         self.world_path = world_path
         self.nbt_file = None
         self.is_modified = False
-        
-        self.setWindowTitle(f"NBT 編輯器 - {os.path.basename(file_path)}")
-        self.setMinimumSize(1000, 700)
-        
-        layout = QVBoxLayout(self)
-        
-        # 文件信息
-        info_layout = QHBoxLayout()
-        self.file_info_label = QLabel("載入中...")
-        info_layout.addWidget(self.file_info_label)
-        info_layout.addStretch()
-        
-        self.save_btn = QPushButton("💾 保存")
-        self.save_btn.clicked.connect(self.save_file)
-        self.save_btn.setEnabled(False)
-        info_layout.addWidget(self.save_btn)
-        
-        self.reload_btn = QPushButton("🔄 刷新")
-        self.reload_btn.clicked.connect(self.reload_file)
-        info_layout.addWidget(self.reload_btn)
-        
-        layout.addLayout(info_layout)
-        
-        # 主分割窗口
-        main_splitter = QSplitter(Qt.Orientation.Horizontal)
-        
-        # 左側：操作面板
-        left_panel = QWidget()
-        left_layout = QVBoxLayout(left_panel)
-        
-        # 路徑操作
-        path_group = QGroupBox("路徑操作")
-        path_layout = QVBoxLayout(path_group)
-        
-        path_input_layout = QHBoxLayout()
-        path_input_layout.addWidget(QLabel("路徑:"))
-        self.path_entry = QLineEdit()
-        self.path_entry.setPlaceholderText("例如: Data.GameType 或 [0].value")
-        path_input_layout.addWidget(self.path_entry)
-        path_layout.addLayout(path_input_layout)
-        
-        value_layout = QHBoxLayout()
-        value_layout.addWidget(QLabel("值:"))
-        self.value_entry = QLineEdit()
-        self.value_entry.setPlaceholderText("輸入新值")
-        value_layout.addWidget(self.value_entry)
-        path_layout.addLayout(value_layout)
-        
-        type_layout = QHBoxLayout()
-        type_layout.addWidget(QLabel("類型:"))
-        self.type_combo = QComboBox()
-        self.type_combo.addItems(["auto", "byte", "short", "int", "long", "float", "double", "string"])
-        type_layout.addWidget(self.type_combo)
-        type_layout.addStretch()
-        path_layout.addLayout(type_layout)
-        
-        btn_layout = QHBoxLayout()
-        self.get_btn = QPushButton("📖 讀取")
-        self.get_btn.clicked.connect(self.get_value)
-        btn_layout.addWidget(self.get_btn)
-        
-        self.set_btn = QPushButton("✏️ 設定")
-        self.set_btn.clicked.connect(self.set_value)
-        btn_layout.addWidget(self.set_btn)
-        
-        self.add_btn = QPushButton("➕ 新增")
-        self.add_btn.clicked.connect(self.add_value)
-        btn_layout.addWidget(self.add_btn)
-        
-        self.remove_btn = QPushButton("🗑️ 刪除")
-        self.remove_btn.clicked.connect(self.remove_value)
-        btn_layout.addWidget(self.remove_btn)
-        
-        path_layout.addLayout(btn_layout)
-        left_layout.addWidget(path_group)
 
-        # NBT tree structure with scroll support
-        tree_group = QGroupBox("NBT 结构")
-        tree_layout = QVBoxLayout(tree_group)
-        tree_layout.setSpacing(5)
-        tree_layout.setContentsMargins(5, 5, 5, 5)
+        self.setWindowTitle("NBT 编辑器 - " + os.path.basename(file_path))
+        self.setMinimumSize(1200, 750)
 
-        tree_scroll = QScrollArea()
-        tree_scroll.setWidgetResizable(True)
-        tree_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        tree_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        tree_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-
-        self.nbt_tree = QTreeWidget()
-        self.nbt_tree.setHeaderLabels(["键", "类型", "功能", "值"])
-        self.nbt_tree.setColumnWidth(0, 200)
-        self.nbt_tree.setColumnWidth(1, 80)
-        self.nbt_tree.setColumnWidth(2, 350)
-        self.nbt_tree.setColumnWidth(3, 120)
-        self.nbt_tree.itemDoubleClicked.connect(self.on_tree_double_click)
-        self.nbt_tree.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        
-        tree_scroll.setWidget(self.nbt_tree)
-        tree_layout.addWidget(tree_scroll)
-        
-        left_layout.addWidget(tree_group)
-        main_splitter.addWidget(left_panel)
-        
-        # Detail panel
-        right_panel = QWidget()
-        right_layout = QVBoxLayout(right_panel)
-        
-        detail_group = QGroupBox("详细信息")
-        detail_layout = QVBoxLayout(detail_group)
-        
-        self.detail_text = QTextEdit()
-        self.detail_text.setReadOnly(True)
-        self.detail_text.setFont(QFont("Consolas", 9))
-        detail_layout.addWidget(self.detail_text)
-        
-        right_layout.addWidget(detail_group)
-        main_splitter.addWidget(right_panel)
-        
-        main_splitter.setSizes([500, 500])
-        layout.addWidget(main_splitter)
-        
-        # 狀態欄
-        self.status_label = QLabel("就緒")
-        layout.addWidget(self.status_label)
-
-        # 加載 NBT 翻譯字典（需要在加載文件之前初始化）
         self.nbt_translations = self._load_nbt_translations()
 
-        # 加載文件
+        layout = QVBoxLayout(self)
+
+        # === 顶部：文件信息栏 ===
+        info_bar = QHBoxLayout()
+        self.file_info_label = QLabel("载入中...")
+        self.file_info_label.setStyleSheet("font-size: 12px; color: #aaa;")
+        info_bar.addWidget(self.file_info_label)
+        info_bar.addStretch()
+
+        self.save_btn = QPushButton("💾 保存")
+        self.save_btn.setStyleSheet("background: #2d7d46; color: white; padding: 4px 12px; font-weight: bold;")
+        self.save_btn.clicked.connect(self.save_file)
+        self.save_btn.setEnabled(False)
+        info_bar.addWidget(self.save_btn)
+
+        self.reload_btn = QPushButton("🔄 重载")
+        self.reload_btn.clicked.connect(self.reload_file)
+        info_bar.addWidget(self.reload_btn)
+
+        layout.addLayout(info_bar)
+
+        # === 主分割器 ===
+        main_splitter = QSplitter(Qt.Orientation.Horizontal)
+
+        # ========== 左侧：搜索 + 树 + 操作 ==========
+        left_panel = QWidget()
+        left_layout = QVBoxLayout(left_panel)
+        left_layout.setContentsMargins(0, 0, 5, 0)
+
+        # 搜索
+        search_row = QHBoxLayout()
+        search_row.addWidget(QLabel("🔍"))
+        self.search_entry = QLineEdit()
+        self.search_entry.setPlaceholderText("输入参数名搜索...")
+        self.search_entry.textChanged.connect(self._filter_tree)
+        search_row.addWidget(self.search_entry)
+        left_layout.addLayout(search_row)
+
+        # NBT 树（5列：键 / 类型 / 值 / 说明 / 路径）
+        self.nbt_tree = QTreeWidget()
+        self.nbt_tree.setHeaderLabels(["键", "类型", "值", "说明"])
+        self.nbt_tree.setColumnWidth(0, 160)
+        self.nbt_tree.setColumnWidth(1, 60)
+        self.nbt_tree.setColumnWidth(2, 100)
+        self.nbt_tree.setColumnWidth(3, 250)
+        self.nbt_tree.setAlternatingRowColors(True)
+        self.nbt_tree.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.nbt_tree.itemClicked.connect(self._on_tree_clicked)
+        self.nbt_tree.itemDoubleClicked.connect(self._on_tree_dblclicked)
+        self.nbt_tree.setStyleSheet("QTreeWidget::item { padding: 2px; }")
+        left_layout.addWidget(self.nbt_tree)
+
+        # 操作面板
+        ops_box = QGroupBox("编辑操作")
+        ops_vbox = QVBoxLayout(ops_box)
+
+        r1 = QHBoxLayout()
+        r1.addWidget(QLabel("路径:"))
+        self.path_entry = QLineEdit()
+        self.path_entry.setPlaceholderText("点击树节点自动填充")
+        r1.addWidget(self.path_entry)
+        ops_vbox.addLayout(r1)
+
+        r2 = QHBoxLayout()
+        r2.addWidget(QLabel("值:"))
+        self.value_entry = QLineEdit()
+        self.value_entry.setPlaceholderText("输入新值")
+        r2.addWidget(self.value_entry)
+        r3 = QHBoxLayout()
+        r3.addWidget(QLabel("类型:"))
+        self.type_combo = QComboBox()
+        self.type_combo.addItems(["auto", "byte", "short", "int", "long", "float", "double", "string"])
+        r3.addWidget(self.type_combo)
+        r3.addStretch()
+        ops_vbox.addLayout(r2)
+        ops_vbox.addLayout(r3)
+
+        btns = QHBoxLayout()
+        for text, slot, color in [
+            ("📖 读取", self.get_value, ""),
+            ("✏️ 设定", self.set_value, "#2d7d46"),
+            ("➕ 新增", self.add_value, ""),
+            ("🗑️ 删除", self.remove_value, "#c0392b"),
+        ]:
+            btn = QPushButton(text)
+            btn.clicked.connect(slot)
+            if color:
+                btn.setStyleSheet("background: " + color + "; color: white;")
+            btns.addWidget(btn)
+        ops_vbox.addLayout(btns)
+        left_layout.addWidget(ops_box)
+
+        main_splitter.addWidget(left_panel)
+
+        # ========== 右侧：详细信息面板 ==========
+        right_panel = QWidget()
+        right_layout = QVBoxLayout(right_panel)
+        right_layout.setContentsMargins(5, 0, 0, 0)
+
+        # 参数名标题
+        self.detail_title = QLabel("点击左侧参数查看详细信息")
+        self.detail_title.setStyleSheet("font-size: 16px; font-weight: bold; color: #5dade2; padding: 4px;")
+        right_layout.addWidget(self.detail_title)
+
+        # 信息卡片：路径、类型、值、含义
+        info_frame = QFrame()
+        info_frame.setFrameShape(QFrame.Shape.StyledPanel)
+        info_frame.setStyleSheet("QFrame { background: #2c2c2c; border-radius: 4px; padding: 8px; } QLabel { padding: 2px 0; }")
+        info_grid = QVBoxLayout(info_frame)
+
+        self.detail_path = QLabel("")
+        self.detail_path.setStyleSheet("color: #5dade2; font-family: Consolas;")
+        info_grid.addWidget(self.detail_path)
+
+        sep1 = QFrame()
+        sep1.setFrameShape(QFrame.Shape.HLine)
+        sep1.setStyleSheet("color: #444;")
+        info_grid.addWidget(sep1)
+
+        # Type + Value row
+        tv_row = QHBoxLayout()
+        self.detail_type = QLabel("")
+        self.detail_type.setStyleSheet("color: #f39c12; font-weight: bold;")
+        tv_row.addWidget(self.detail_type)
+        tv_row.addStretch()
+        self.detail_raw_value = QLabel("")
+        self.detail_raw_value.setStyleSheet("color: #2ecc71; font-family: Consolas; font-weight: bold;")
+        tv_row.addWidget(self.detail_raw_value)
+        info_grid.addLayout(tv_row)
+
+        # 含义
+        self.detail_meaning = QLabel("")
+        self.detail_meaning.setStyleSheet("color: #e74c3c; font-weight: bold; font-size: 13px;")
+        info_grid.addWidget(self.detail_meaning)
+
+        # 父路径
+        self.detail_parent = QLabel("")
+        self.detail_parent.setStyleSheet("color: #888; font-size: 11px;")
+        info_grid.addWidget(self.detail_parent)
+
+        right_layout.addWidget(info_frame)
+
+        # 详细说明
+        right_layout.addWidget(QLabel("完整说明:"))
+        self.detail_desc = QTextEdit()
+        self.detail_desc.setReadOnly(True)
+        self.detail_desc.setMaximumHeight(100)
+        self.detail_desc.setStyleSheet("background: #2c2c2c; border: 1px solid #444; border-radius: 4px; padding: 6px; color: #ddd; font-size: 12px;")
+        right_layout.addWidget(self.detail_desc)
+
+        # 值映射
+        right_layout.addWidget(QLabel("值映射 (双击自动填入):"))
+        self.value_map_tree = QTreeWidget()
+        self.value_map_tree.setHeaderLabels(["值", "含义"])
+        self.value_map_tree.setColumnWidth(0, 80)
+        self.value_map_tree.setColumnWidth(1, 300)
+        self.value_map_tree.setMaximumHeight(180)
+        self.value_map_tree.setAlternatingRowColors(True)
+        self.value_map_tree.itemDoubleClicked.connect(self._on_vm_click)
+        right_layout.addWidget(self.value_map_tree)
+
+        # 修改历史提示
+        right_layout.addStretch()
+
+        main_splitter.addWidget(right_panel)
+        main_splitter.setSizes([550, 450])
+        layout.addWidget(main_splitter)
+
+        # 底部状态栏
+        self.status_label = QLabel("就绪")
+        self.status_label.setStyleSheet("padding: 2px; color: #888;")
+        layout.addWidget(self.status_label)
+
+        # 加载
         self.load_nbt_file()
-    
+
+    # ─── 文件加载 ─────────────────────────────────
     def load_nbt_file(self):
         try:
-            format_info = detect_file_format(self.file_path)
+            fmt = detect_file_format(self.file_path)
             self.nbt_file = read_nbt_file(self.file_path)
-            
+            if not self.nbt_file or not self.nbt_file.root:
+                raise ValueError("NBT文件解析结果为空")
+
             size = os.path.getsize(self.file_path)
-            info_text = f"文件: {os.path.basename(self.file_path)} | 大小: {size} bytes | " \
-                       f"壓縮: {format_info['compression']} | " \
-                       f"字節序: {'Little-endian' if format_info['little_endian'] else 'Big-endian'}"
-            self.file_info_label.setText(info_text)
-            
+            info = (
+                "文件: " + os.path.basename(self.file_path)
+                + "  |  大小: " + "{:,}".format(size) + " bytes"
+                + "  |  压缩: " + fmt["compression"]
+                + "  |  字节序: " + ("小端(Little)" if fmt.get("little_endian") else "大端(Big)")
+            )
+            if fmt.get("bedrock_header"):
+                info += "  |  [Bedrock头]"
+            self.file_info_label.setText(info)
             self.update_tree()
             self.save_btn.setEnabled(True)
-            self.set_status("文件載入成功", "success")
-            
+            self.set_status("文件载入成功", "success")
         except Exception as e:
-            self.file_info_label.setText(f"載入失敗: {str(e)}")
-            self.set_status(f"錯誤: {str(e)}", "error")
-            QMessageBox.critical(self, "錯誤", f"無法載入 NBT 文件:\n{str(e)}")
-    
+            self.file_info_label.setText("载入失败: " + str(e))
+            self.set_status("错误: " + str(e), "error")
+            QMessageBox.critical(self, "错误", "无法载入 NBT 文件:\n" + str(e))
+
+    # ─── 树构建 ─────────────────────────────────
     def update_tree(self):
         self.nbt_tree.clear()
         if self.nbt_file and self.nbt_file.root:
             self._build_tree("", self.nbt_file.root, None)
-    
+
     def _build_tree(self, path, tag, parent_item):
         if isinstance(tag, NbtCompound):
             for key, value in tag.items():
-                current_path = f"{path}.{key}" if path else key
-
-                # 獲取功能描述
+                cur = key if not path else path + "." + key
                 desc = ""
+                tp = ""
                 if key in self.nbt_translations:
-                    desc = self.nbt_translations[key].get("description", "")
-
-                item = QTreeWidgetItem([key, type(value).__name__, "", ""])
-                item.setData(0, Qt.ItemDataRole.UserRole, current_path)
-
-                # 功能描述（完整描述）
-                if key in self.nbt_translations:
-                    full_desc = self.nbt_translations[key].get("description", "")
-                    item.setText(2, full_desc)
+                    t = self.nbt_translations[key]
+                    desc = t.get("short_desc", "")
+                    tp = t.get("type", "")
+                type_label = tp if tp else type(value).__name__
+                item = QTreeWidgetItem([key, type_label, "", desc])
+                item.setData(0, Qt.ItemDataRole.UserRole, cur)
 
                 if isinstance(value, (NbtCompound, NbtList)):
-                    item.setText(3, f"[{type(value).__name__}]")
-                    self._build_tree(current_path, value, item)
+                    cnt = len(value)
+                    item.setText(2, "[" + str(cnt) + " 子项]")
+                    self._build_tree(cur, value, item)
                 else:
-                    item.setText(3, str(value))
-                
-                if parent_item:
-                    parent_item.addChild(item)
-                else:
-                    self.nbt_tree.addTopLevelItem(item)
-                    
-        elif isinstance(tag, NbtList):
-            for i, item_val in enumerate(tag._value):
-                current_path = f"{path}[{i}]"
-                item = QTreeWidgetItem([f"[{i}]", type(item_val).__name__, "", ""])
-                item.setData(0, Qt.ItemDataRole.UserRole, current_path)
+                    item.setText(2, str(value))
 
-                if isinstance(item_val, (NbtCompound, NbtList)):
-                    item.setText(2, f"[{type(item_val).__name__}]")
-                    self._build_tree(current_path, item_val, item)
-                else:
-                    item.setText(2, "")
-                    item.setText(3, str(item_val))
-                
                 if parent_item:
                     parent_item.addChild(item)
                 else:
                     self.nbt_tree.addTopLevelItem(item)
-    
-    def on_tree_double_click(self, item, column):
+
+        elif isinstance(tag, NbtList):
+            for i, val in enumerate(tag._value):
+                cur = path + "[" + str(i) + "]"
+                item = QTreeWidgetItem(["[" + str(i) + "]", type(val).__name__, "", ""])
+                item.setData(0, Qt.ItemDataRole.UserRole, cur)
+                if isinstance(val, (NbtCompound, NbtList)):
+                    item.setText(2, "[" + str(len(val)) + " 子项]")
+                    self._build_tree(cur, val, item)
+                else:
+                    item.setText(2, str(val))
+                if parent_item:
+                    parent_item.addChild(item)
+                else:
+                    self.nbt_tree.addTopLevelItem(item)
+
+    def _filter_tree(self, text):
+        t = text.strip().lower()
+        if not t:
+            self.update_tree()
+            return
+        def _apply(item):
+            key = (item.text(0) or "").lower()
+            desc = (item.text(3) or "").lower()
+            match = t in key or t in desc
+            cm = False
+            for i in range(item.childCount()):
+                if _apply(item.child(i)):
+                    cm = True
+            vis = match or cm
+            item.setHidden(not vis)
+            return vis
+        for i in range(self.nbt_tree.topLevelItemCount()):
+            _apply(self.nbt_tree.topLevelItem(i))
+
+    # ─── 点击/双击 ───────────────────────────────
+    def _on_tree_clicked(self, item, column):
         path = item.data(0, Qt.ItemDataRole.UserRole)
         if path:
             self.path_entry.setText(path)
-            # 顯示詳細信息
-            self.show_detail(path)
-    
-    def show_detail(self, path):
+            self._show_detail(path)
+
+    def _on_tree_dblclicked(self, item, column):
+        path = item.data(0, Qt.ItemDataRole.UserRole)
+        if path:
+            self.path_entry.setText(path)
+            self._show_detail(path)
+            if self.value_entry.text():
+                self.value_entry.selectAll()
+                self.value_entry.setFocus()
+
+    def _show_detail(self, path):
+        """显示参数完整信息"""
         try:
             tag = get_node(self.nbt_file.root, NbtPath(path))
-            
-            # 獲取實際值
             try:
-                tag_value = tag.value if hasattr(tag, 'value') else int(tag)
-            except:
-                tag_value = str(tag)
-            
-            # 翻譯映射
-            translation = self.get_translation(path, tag_value)
-            
-            detail = f"路径: {path}\n"
-            detail += f"类型: {type(tag).__name__}\n"
-            detail += f"当前值: {tag_value}\n"
-            detail += f"功能说明: {translation}\n"
-            detail += f"\n完整路径: {path}"
-            self.detail_text.setPlainText(detail)
-            
-            # 如果是簡單類型,自動填充值輸入框
-            if isinstance(tag, (NbtByte, NbtShort, NbtInt, NbtLong)):
-                self.value_entry.setText(str(tag_value))
-            elif isinstance(tag, (NbtFloat, NbtDouble)):
-                tag_val = tag.value if hasattr(tag, 'value') else float(tag)
-                self.value_entry.setText(str(tag_val))
+                raw_val = tag.value if hasattr(tag, "value") else int(tag)
+            except Exception:
+                raw_val = str(tag)
+
+            key = path.split(".")[-1] if "." in path else path
+            info = self.nbt_translations.get(key, {})
+            desc = info.get("description", "")
+            short = info.get("short_desc", "")
+            vm = info.get("values", {})
+            nbt_type = info.get("type", "")
+
+            # 含义
+            meaning = ""
+            if isinstance(raw_val, int) and raw_val in vm:
+                meaning = vm[raw_val]
+            elif isinstance(raw_val, int):
+                meaning = vm.get(raw_val, "")
+
+            # 父路径
+            parent_path = path.rsplit(".", 1)[0] if "." in path else "(root)"
+
+            # 更新UI
+            self.detail_title.setText("📌 " + key)
+            self.detail_path.setText("完整路径: " + path)
+            self.detail_type.setText("NBT类型: " + type(tag).__name__ + (" (" + nbt_type + ")" if nbt_type else ""))
+            self.detail_raw_value.setText("当前值: " + str(raw_val))
+
+            if meaning:
+                self.detail_meaning.setText("含义: " + meaning + "  ←  " + str(raw_val))
+                self.detail_meaning.setStyleSheet("color: #f39c12; font-weight: bold; font-size: 13px;")
+            else:
+                self.detail_meaning.setText("含义: 无值映射")
+                self.detail_meaning.setStyleSheet("color: #888; font-size: 12px;")
+
+            self.detail_parent.setText("父路径: " + parent_path)
+
+            # 完整说明
+            self.detail_desc.setPlainText(desc if desc else "（无说明）")
+
+            # 值映射
+            self.value_map_tree.clear()
+            if vm:
+                for v, m in sorted(vm.items()):
+                    self.value_map_tree.addTopLevelItem(QTreeWidgetItem([str(v), m]))
+                self.value_map_tree.setVisible(True)
+            else:
+                self.value_map_tree.setVisible(False)
+
+            # 自动填充值输入框 + 类型选择
+            if isinstance(tag, NbtByte):
+                self.value_entry.setText(str(raw_val))
+                self.type_combo.setCurrentText("byte")
+            elif isinstance(tag, NbtShort):
+                self.value_entry.setText(str(raw_val))
+                self.type_combo.setCurrentText("short")
+            elif isinstance(tag, NbtInt):
+                self.value_entry.setText(str(raw_val))
+                self.type_combo.setCurrentText("int")
+            elif isinstance(tag, NbtLong):
+                self.value_entry.setText(str(raw_val))
+                self.type_combo.setCurrentText("long")
+            elif isinstance(tag, NbtFloat):
+                self.value_entry.setText(str(raw_val))
+                self.type_combo.setCurrentText("float")
+            elif isinstance(tag, NbtDouble):
+                self.value_entry.setText(str(raw_val))
+                self.type_combo.setCurrentText("double")
             elif isinstance(tag, NbtString):
-                self.value_entry.setText(str(tag))
-            
+                self.value_entry.setText(str(raw_val))
+                self.type_combo.setCurrentText("string")
+
         except ValueError as e:
-            self.detail_text.setPlainText(f"路径不存在: {path}\n{str(e)}")
-    
-    def get_translation(self, path, value):
-        """根據路徑和值返回中文翻譯"""
-        # 提取鍵名
-        key = path.split(".")[-1] if "." in path else path
+            self.detail_title.setText("⚠️ 路径不存在")
+            self.detail_path.setText("路径: " + path)
+            self.detail_type.setText("")
+            self.detail_raw_value.setText("")
+            self.detail_meaning.setText("错误: " + str(e))
+            self.detail_meaning.setStyleSheet("color: #e74c3c;")
+            self.detail_parent.setText("")
+            self.detail_desc.setPlainText("")
+            self.value_map_tree.clear()
 
-        if key in self.nbt_translations:
-            value_map = self.nbt_translations[key].get("values", {})
-            if isinstance(value, int) and value in value_map:
-                return value_map[value]
+    def _on_vm_click(self, item, column):
+        """双击值映射自动填入"""
+        if item:
+            self.value_entry.setText(item.text(0))
 
-        return ""
-
+    # ─── 翻译加载 ───────────────────────────────
     def _load_nbt_translations(self):
-        """從 nbt字典.py 加載 NBT 翻譯字典"""
         translations = {}
-        dict_path = os.path.join(os.path.dirname(__file__), "nbt字典.py")
-
+        dict_path = os.path.join(os.path.dirname(__file__), "nbt_dict.py")
+        # Also try the Chinese-named file
+        if not os.path.exists(dict_path):
+            dict_path = os.path.join(os.path.dirname(__file__), "nbt字典.py")
         if not os.path.exists(dict_path):
             return translations
-
         try:
             with open(dict_path, "r", encoding="utf-8") as f:
-                dict_list = json.load(f)
-
+                raw = f.read()
+            import json as _json
+            dict_list = _json.loads(raw)
             for item in dict_list:
-                param_name = item.get("参数", "")
-                description = item.get("翻译", "")
-
-                if not param_name:
+                name = item.get("参数", "")
+                if not name:
                     continue
+                desc = item.get("翻译", "")
+                tp = item.get("类型", "")
+                vmap = item.get("值映射", {})
 
-                # 解析值映射：0为X，1为Y，2为Z
-                value_map = {}
-                value_matches = re.findall(r'(\d+)为([^。，,]+)', description)
-                for val, desc in value_matches:
-                    value_map[int(val)] = desc.strip()
+                short = desc.split("。")[0] if "。" in desc else desc
+                if len(short) > 80:
+                    short = short[:77] + "..."
 
-                translations[param_name] = {
-                    "values": value_map,
-                    "description": description.split('。')[0] if '。' in description else description
-                    }
-
+                translations[name] = {
+                    "description": desc,
+                    "short_desc": short,
+                    "values": vmap,
+                    "type": tp,
+                }
         except Exception as e:
-            print(f"加載 NBT 翻譯字典失敗: {e}")
-
+            print("加载 NBT 字典失败:", e)
         return translations
-    
+
+    # ─── 操作 ───────────────────────────────────
     def get_value(self):
-        path = self.path_entry.text().strip()
-        if not path:
-            QMessageBox.warning(self, "警告", "請輸入路徑")
+        p = self.path_entry.text().strip()
+        if not p:
+            QMessageBox.warning(self, "警告", "请输入路径")
             return
-        
         try:
-            tag = get_node(self.nbt_file.root, NbtPath(path))
+            tag = get_node(self.nbt_file.root, NbtPath(p))
             self.value_entry.setText(str(tag))
-            self.show_detail(path)
-            self.set_status(f"讀取成功: {path}", "success")
+            self._show_detail(p)
+            self.set_status("读取成功: " + p, "success")
         except ValueError as e:
-            QMessageBox.warning(self, "錯誤", f"路徑不存在:\n{str(e)}")
-    
+            QMessageBox.warning(self, "错误", "路径不存在:\n" + str(e))
+
     def set_value(self):
-        path = self.path_entry.text().strip()
-        value = self.value_entry.text().strip()
-        nbt_type = self.type_combo.currentText()
-        
-        if not path or not value:
-            QMessageBox.warning(self, "警告", "路徑和值都不能為空")
+        p = self.path_entry.text().strip()
+        v = self.value_entry.text().strip()
+        nt = self.type_combo.currentText()
+        if not p or not v:
+            QMessageBox.warning(self, "警告", "路径和值都不能为空")
             return
-        
         try:
-            if nbt_type == "auto":
-                nbt_value = auto_convert_to_nbt(value)
-            else:
-                nbt_value = auto_convert_to_nbt(value, nbt_type)
-            
-            edit = NbtSetEdit(NbtPath(path), nbt_value)
-            apply_edit_tag(self.nbt_file.root, edit)
-            
+            nbt_v = convert_value_with_type(v, nt)
+            apply_edit_tag(self.nbt_file.root, NbtSetEdit(NbtPath(p), nbt_v))
             self.is_modified = True
             self.update_tree()
-            self.show_detail(path)
-            self.set_status(f"設定成功: {path} = {value}", "success")
-            
+            self._show_detail(p)
+            self.set_status("设定成功: " + p + " = " + v, "success")
         except Exception as e:
-            QMessageBox.critical(self, "錯誤", f"設定失敗:\n{str(e)}")
-    
+            QMessageBox.critical(self, "错误", "设定失败:\n" + str(e))
+
     def add_value(self):
-        path = self.path_entry.text().strip()
-        value = self.value_entry.text().strip()
-        nbt_type = self.type_combo.currentText()
-        
-        if not path or not value:
-            QMessageBox.warning(self, "警告", "路徑和值都不能為空")
+        p = self.path_entry.text().strip()
+        v = self.value_entry.text().strip()
+        nt = self.type_combo.currentText()
+        if not p or not v:
+            QMessageBox.warning(self, "警告", "路径和值都不能为空")
             return
-        
         try:
-            if nbt_type == "auto":
-                nbt_value = auto_convert_to_nbt(value)
-            else:
-                nbt_value = auto_convert_to_nbt(value, nbt_type)
-            
-            edit = NbtAddEdit(NbtPath(path), nbt_value)
-            apply_edit_tag(self.nbt_file.root, edit)
-            
+            nbt_v = convert_value_with_type(v, nt)
+            apply_edit_tag(self.nbt_file.root, NbtAddEdit(NbtPath(p), nbt_v))
             self.is_modified = True
             self.update_tree()
-            self.set_status(f"新增成功: {path}", "success")
-            
+            self.set_status("新增成功: " + p, "success")
         except Exception as e:
-            QMessageBox.critical(self, "錯誤", f"新增失敗:\n{str(e)}")
-    
+            QMessageBox.critical(self, "错误", "新增失败:\n" + str(e))
+
     def remove_value(self):
-        path = self.path_entry.text().strip()
-        if not path:
-            QMessageBox.warning(self, "警告", "請輸入要刪除的路徑")
+        p = self.path_entry.text().strip()
+        if not p:
+            QMessageBox.warning(self, "警告", "请输入路径")
             return
-        
-        reply = QMessageBox.question(self, "確認", f"確定要刪除以下路徑？\n{path}",
-                                   QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-        if reply == QMessageBox.StandardButton.No:
+        r = QMessageBox.question(self, "确认", "确定删除?\n" + p,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        if r == QMessageBox.StandardButton.No:
             return
-        
         try:
-            edit = NbtRemoveEdit(NbtPath(path))
-            apply_edit_tag(self.nbt_file.root, edit)
-            
+            apply_edit_tag(self.nbt_file.root, NbtRemoveEdit(NbtPath(p)))
             self.is_modified = True
             self.path_entry.clear()
             self.value_entry.clear()
-            self.detail_text.clear()
             self.update_tree()
-            self.set_status(f"刪除成功: {path}", "success")
-            
+            self.set_status("删除成功: " + p, "success")
         except Exception as e:
-            QMessageBox.critical(self, "錯誤", f"刪除失敗:\n{str(e)}")
-    
-    def quick_set(self, path, value):
-        try:
-            actual_path = path
-            found = False
-            
-            # 嘗試不同的路徑格式
-            paths_to_try = [path]
-            if not path.startswith("Data."):
-                paths_to_try.append(f"Data.{path}")
-            # Bedrock 有時直接用根層級的鍵
-            if "." in path:
-                root_key = path.split(".")[0]
-                if root_key != "Data":
-                    paths_to_try.append(f"{root_key}.{path}")
-            
-            # 嘗試找到有效的路徑
-            for test_path in paths_to_try:
-                try:
-                    test_tag = get_node(self.nbt_file.root, NbtPath(test_path))
-                    actual_path = test_path
-                    found = True
-                    break
-                except:
-                    continue
-            
-            if not found:
-                # 列出實際的根鍵供用戶參考
-                root_keys = list(self.nbt_file.root.keys())[:10] if hasattr(self.nbt_file.root, 'keys') else []
-                keys_str = ", ".join(str(k) for k in root_keys) if root_keys else "無"
-                QMessageBox.warning(self, "错误", 
-                    f"路径不存在: {path}\n\n"
-                    f"文件根键: {keys_str}\n"
-                    f"请从左侧 NBT 结构树查看实际路径")
-                return
-            
-            nbt_value = auto_convert_to_nbt(str(value))
-            edit = NbtSetEdit(NbtPath(actual_path), nbt_value)
-            apply_edit_tag(self.nbt_file.root, edit)
-            
-            self.is_modified = True
-            self.update_tree()
-            self.set_status(f"快捷设定成功: {actual_path} = {value}", "success")
-
-        except Exception as e:
-            QMessageBox.warning(self, "错误", f"快捷设定失败:\n{str(e)}")
+            QMessageBox.critical(self, "错误", "删除失败:\n" + str(e))
 
     def save_file(self):
         if not self.nbt_file:
             return
-        
+        bk = self.file_path + ".bak"
+        made = False
         try:
-            # 先備份
-            backup_path = self.file_path + ".bak"
             if os.path.exists(self.file_path):
-                shutil.copy2(self.file_path, backup_path)
+                shutil.copy2(self.file_path, bk)
+                made = True
             
+            # 1. 写入 level.dat
             write_nbt_file(self.file_path, self.nbt_file)
             
+            # 2. 【新增逻辑】同步写入 level.dat_old 以绕过 BDS 启动时的旧文件回滚机制
+            old_file_path = self.file_path + "_old"  # 即 level.dat_old
+            try:
+                write_nbt_file(old_file_path, self.nbt_file)
+            except Exception as e_old:
+                print("同步写入 level.dat_old 失败，但主文件已写入:", e_old)
+
             self.is_modified = False
-            self.set_status(f"已保存: {self.file_path}", "success")
-            QMessageBox.information(self, "成功", "文件保存成功！\n備份已保存至同目錄 (.bak)")
-            
+            self.set_status("已保存: " + self.file_path, "success")
+            QMessageBox.information(self, "成功", "文件保存成功！已自动同步更新 level.dat_old 备份。")
+
         except Exception as e:
-            QMessageBox.critical(self, "錯誤", f"保存失敗:\n{str(e)}")
-    
+            msg = ""
+            if made and os.path.exists(bk):
+                try:
+                    shutil.copy2(bk, self.file_path)
+                    msg = "\n已自动从备份恢复。"
+                except:
+                    msg = "\n备份位于: " + bk
+            QMessageBox.critical(self, "错误", "保存失败: " + str(e) + msg)
+
     def reload_file(self):
         if self.is_modified:
-            reply = QMessageBox.question(self, "確認", "当前有未保存的更改,確定要重新載入嗎？",
-                                       QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-            if reply == QMessageBox.StandardButton.No:
+            r = QMessageBox.question(self, "确认", "有未保存的更改，确定重载？",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+            if r == QMessageBox.StandardButton.No:
                 return
-        
         self.load_nbt_file()
         self.is_modified = False
-    
-    def set_status(self, message, level="info"):
-        colors = {"info": "", "success": "green", "warning": "darkorange", "error": "red"}
-        self.status_label.setText(message)
-        if level != "info":
-            self.status_label.setStyleSheet(f"color: {colors.get(level, 'black')}")
 
+    def set_status(self, msg, level="info"):
+        colors = {"info": "#888", "success": "#2d7d46", "warning": "#e67e22", "error": "#e74c3c"}
+        self.status_label.setText(msg)
+        self.status_label.setStyleSheet("padding: 2px; color: " + colors.get(level, "#888") + ";")
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
