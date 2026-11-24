@@ -130,8 +130,8 @@ SERVER_PROPERTIES_DESC = {
 class PackManagerApp(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Minecraft Bedrock 服务器与存档管理器 v9.0 (PyQt6版)") # 版本更新
-        self.setMinimumSize(1200, 800)
+        self.setWindowTitle("Minecraft Bedrock 服务器与存档管理器 v9.2")
+        self.setMinimumSize(1080, 720)
 
         # 配置存储
         self.settings = QSettings("Minecraft", "BedrockAddonInstaller")
@@ -164,49 +164,53 @@ class PackManagerApp(QMainWindow):
         main_widget = QWidget()
         self.setCentralWidget(main_widget)
         main_layout = QVBoxLayout(main_widget)
+        main_layout.setContentsMargins(14, 14, 14, 10)
+        main_layout.setSpacing(12)
 
         # Create top control bar
         self.create_top_controls(main_layout)
 
-        # Create main splitter window
-        main_splitter = QSplitter(Qt.Orientation.Horizontal)
-        main_layout.addWidget(main_splitter)
+        # 主工作区使用一级标签导航，每个任务页面可使用完整窗口宽度。
+        self.workspace_tabs = QTabWidget()
+        self.workspace_tabs.setObjectName("workspaceTabs")
+        self.workspace_tabs.setDocumentMode(True)
+        main_layout.addWidget(self.workspace_tabs, 1)
 
-        # --- 修改左侧面板为 QTabWidget ---
-        self.left_tab_widget = QTabWidget() # 创建 QTabWidget
-        main_splitter.addWidget(self.left_tab_widget) # 将 QTabWidget 添加到分割器
-
-        # 创建各个部分,并将它们添加为标签页
         world_management_group = self.create_world_management_section()
-        self.left_tab_widget.addTab(world_management_group, "世界管理")
+        self.workspace_tabs.addTab(world_management_group, "世界与备份")
 
         server_pack_management_group = self.create_server_pack_management_section()
-        self.left_tab_widget.addTab(server_pack_management_group, "服务器包管理")
+        self.workspace_tabs.addTab(server_pack_management_group, "服务器包")
         
         server_control_group = self.create_server_control_section()
-        self.left_tab_widget.addTab(server_control_group, "服务器控制台")
-        # --- 左侧面板修改结束 ---
-        
-        # 右侧面板 (保持不变)
-        right_panel = QWidget()
-        right_layout = QVBoxLayout(right_panel)
-        main_splitter.addWidget(right_panel)
+        self.workspace_tabs.addTab(server_control_group, "控制台")
 
-        # 这些方法仍然直接添加到 right_layout
-        self.create_pack_import_section(right_layout)
-        self.create_world_pack_management_section(right_layout)
+        world_packs_page = QWidget()
+        world_packs_layout = QVBoxLayout(world_packs_page)
+        world_packs_layout.setContentsMargins(10, 10, 10, 10)
+        world_packs_layout.setSpacing(12)
+        self.create_pack_import_section(world_packs_layout)
+        self.create_world_pack_management_section(world_packs_layout)
+        self.workspace_tabs.addTab(world_packs_page, "世界包配置")
 
         # Create status bar
         self.status_bar = QStatusBar()
         self.setStatusBar(self.status_bar)
         self.update_status("请先加载服务器根目录")
 
-        # Set splitter ratio
-        main_splitter.setSizes([550, 650]) # 调整分割比例以适应更宽的服务器包列表
-
         # Initialize disable all world related controls
         self.disable_all_world_specific_controls()
         self.disable_server_specific_controls() # New: disable server controls initially
+
+        saved_geometry = self.settings.value("geometry")
+        if saved_geometry:
+            self.restoreGeometry(saved_geometry)
+        saved_window_state = self.settings.value("windowState")
+        if saved_window_state:
+            self.restoreState(saved_window_state)
+        saved_workspace_tab = self.settings.value("workspaceTab", 0, type=int)
+        if 0 <= saved_workspace_tab < self.workspace_tabs.count():
+            self.workspace_tabs.setCurrentIndex(saved_workspace_tab)
 
         # 恢复上次的工作目录
         self.restore_last_directory()
@@ -218,6 +222,7 @@ class PackManagerApp(QMainWindow):
             self.server_root_path = last_path
             self.server_root_display_edit.setText(last_path)
             self.server_root_label.setText(f"目录: {last_path}")
+            self.server_root_label.setToolTip(last_path)
             self.update_status(f"已恢复目录: {last_path}", "success")
             
             self.refresh_worlds_list()
@@ -253,26 +258,90 @@ class PackManagerApp(QMainWindow):
         self.dark_palette.setColor(QPalette.ColorRole.Highlight, QColor(42, 130, 218))
         self.dark_palette.setColor(QPalette.ColorRole.HighlightedText, QColor(255, 255, 255))
 
-        self.light_palette = QPalette() # Using default Qt light palette by not setting it fully
-
-        self.setPalette(self.light_palette) # Default to light mode
+        self.light_palette = QPalette()
+        self.setPalette(self.light_palette)
 
         self.dark_mode_btn = QPushButton("切换深色模式")
         self.dark_mode_btn.clicked.connect(self.toggle_dark_mode)
         self.dark_mode_btn.setCheckable(True)
+        self.dark_mode_btn.setChecked(self.settings.value("darkMode", False, type=bool))
+        self.apply_theme()
+
+    def apply_theme(self):
+        """应用统一的浅色或深色界面样式。"""
+        dark = self.dark_mode_btn.isChecked()
+        if dark:
+            QApplication.instance().setPalette(self.dark_palette)
+            colors = {
+                "window": "#171b24", "surface": "#202631", "raised": "#28313e",
+                "input": "#151a22", "text": "#e7edf5", "muted": "#a2adbb",
+                "border": "#354152", "hover": "#303b4b", "selection": "#315f93",
+                "accent": "#67a8f5", "accent_hover": "#82b8f7", "disabled": "#768293"
+            }
+            self.dark_mode_btn.setText("切换浅色模式")
+        else:
+            QApplication.instance().setPalette(self.light_palette)
+            colors = {
+                "window": "#f3f6fa", "surface": "#ffffff", "raised": "#f7f9fc",
+                "input": "#ffffff", "text": "#1c2735", "muted": "#657386",
+                "border": "#d8e0ea", "hover": "#edf2f8", "selection": "#dcecff",
+                "accent": "#246fca", "accent_hover": "#185cae", "disabled": "#98a3b2"
+            }
+            self.dark_mode_btn.setText("切换深色模式")
+
+        QApplication.instance().setStyleSheet(f"""
+            QWidget {{ color: {colors['text']}; }}
+            QMainWindow, QDialog {{ background: {colors['window']}; }}
+            QFrame#headerBar {{ background: {colors['surface']}; border: 1px solid {colors['border']}; border-radius: 12px; }}
+            QGroupBox {{ background: {colors['surface']}; border: 1px solid {colors['border']}; border-radius: 10px; margin-top: 12px; padding: 14px 10px 10px 10px; font-weight: 600; }}
+            QGroupBox::title {{ subcontrol-origin: margin; left: 12px; padding: 0 5px; color: {colors['muted']}; }}
+            QLabel#packAuditSummary {{ color: {colors['muted']}; padding: 2px 3px; }}
+            QPushButton {{ background: {colors['raised']}; border: 1px solid {colors['border']}; border-radius: 7px; padding: 7px 12px; min-height: 20px; }}
+            QPushButton:hover {{ background: {colors['hover']}; border-color: {colors['accent']}; }}
+            QPushButton:pressed {{ background: {colors['selection']}; }}
+            QPushButton:disabled {{ color: {colors['disabled']}; background: {colors['window']}; border-color: {colors['border']}; }}
+            QPushButton[primary="true"] {{ color: white; background: {colors['accent']}; border-color: {colors['accent']}; font-weight: 600; }}
+            QPushButton[primary="true"]:hover {{ background: {colors['accent_hover']}; }}
+            QLineEdit, QTextEdit, QTreeWidget, QTableWidget, QComboBox {{ background: {colors['input']}; border: 1px solid {colors['border']}; border-radius: 7px; padding: 6px; selection-background-color: {colors['selection']}; }}
+            QLineEdit:focus, QTextEdit:focus, QTreeWidget:focus, QComboBox:focus {{ border: 1px solid {colors['accent']}; }}
+            QTreeWidget, QTableWidget {{ alternate-background-color: {colors['raised']}; }}
+            QTreeWidget::item, QTableWidget::item {{ padding: 5px 3px; }}
+            QTreeWidget::item:selected, QTableWidget::item:selected {{ background: {colors['selection']}; }}
+            QHeaderView::section {{ background: {colors['raised']}; color: {colors['muted']}; border: 0; border-bottom: 1px solid {colors['border']}; padding: 7px 6px; font-weight: 600; }}
+            QTabWidget::pane {{ border: 1px solid {colors['border']}; border-radius: 8px; background: {colors['surface']}; top: -1px; }}
+            QTabWidget#workspaceTabs::pane {{ border: 0; background: transparent; top: 0; }}
+            QTabBar::tab {{ background: {colors['raised']}; border: 1px solid {colors['border']}; padding: 9px 14px; margin-right: 4px; border-top-left-radius: 7px; border-top-right-radius: 7px; }}
+            QTabBar::tab:selected {{ background: {colors['surface']}; color: {colors['accent']}; border-bottom-color: {colors['surface']}; font-weight: 600; }}
+            QTabBar::tab:hover {{ background: {colors['hover']}; }}
+            QStatusBar {{ background: {colors['surface']}; border-top: 1px solid {colors['border']}; }}
+            QSplitter::handle {{ background: {colors['border']}; }}
+            QScrollBar:vertical {{ background: {colors['window']}; width: 10px; margin: 2px; }}
+            QScrollBar::handle:vertical {{ background: {colors['border']}; border-radius: 4px; min-height: 24px; }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+            QToolTip {{ background: {colors['surface']}; color: {colors['text']}; border: 1px solid {colors['border']}; padding: 5px; }}
+        """)
+        self.dark_mode_btn.setText("切换浅色模式" if dark else "切换深色模式")
 
     def create_top_controls(self, parent_layout):
         """创建顶部控制栏"""
         top_frame = QFrame()
+        top_frame.setObjectName("headerBar")
         top_frame.setFrameStyle(QFrame.Shape.StyledPanel)
         top_controls_layout = QHBoxLayout(top_frame)
+        top_controls_layout.setContentsMargins(14, 10, 14, 10)
+        top_controls_layout.setSpacing(10)
 
         load_server_btn = QPushButton("加载服务器根目录")
+        load_server_btn.setProperty("primary", True)
         load_server_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DirOpenIcon))
         load_server_btn.clicked.connect(self.select_server_root_directory)
         top_controls_layout.addWidget(load_server_btn)
 
         self.server_root_label = QLabel("未加载服务器根目录")
+        self.server_root_label.setObjectName("serverRootLabel")
+        self.server_root_label.setToolTip("当前服务器根目录")
+        self.server_root_label.setMinimumWidth(80)
+        self.server_root_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         top_controls_layout.addWidget(self.server_root_label, 1)
         
         quick_access_group = QGroupBox("快速访问")
@@ -320,6 +389,8 @@ class PackManagerApp(QMainWindow):
         self.worlds_list.setHeaderLabels(["世界名称", "最后修改时间"])
         self.worlds_list.setColumnWidth(0, 200)
         self.worlds_list.setColumnWidth(1, 150)
+        self.worlds_list.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.worlds_list.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.worlds_list.itemSelectionChanged.connect(self.on_world_select)
         layout.addWidget(self.worlds_list)
 
@@ -378,6 +449,10 @@ class PackManagerApp(QMainWindow):
         search_sort_layout.addWidget(self.server_pack_sort)
         layout.addLayout(search_sort_layout)
 
+        self.pack_audit_summary = QLabel("完整性检查：加载服务器目录后可扫描包清单与世界配置")
+        self.pack_audit_summary.setObjectName("packAuditSummary")
+        layout.addWidget(self.pack_audit_summary)
+
         self.server_bp_tree = QTreeWidget()
         # Updated headers for server pack trees
         self.server_bp_tree.setHeaderLabels(["文件夹名", "名称 (Manifest)", "UUID", "版本", "修改日期"])
@@ -386,8 +461,8 @@ class PackManagerApp(QMainWindow):
         self.server_bp_tree.setColumnWidth(2, 220) # UUID
         self.server_bp_tree.setColumnWidth(3, 70)  # Version
         self.server_bp_tree.setColumnWidth(4, 120) # Mod Date
+        self.server_bp_tree.header().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.server_bp_tree.itemSelectionChanged.connect(self.on_server_pack_select)
-        layout.addWidget(self.server_bp_tree)
 
         self.server_rp_tree = QTreeWidget()
         self.server_rp_tree.setHeaderLabels(["文件夹名", "名称 (Manifest)", "UUID", "版本", "修改日期"])
@@ -396,8 +471,15 @@ class PackManagerApp(QMainWindow):
         self.server_rp_tree.setColumnWidth(2, 220) # UUID
         self.server_rp_tree.setColumnWidth(3, 70)  # Version
         self.server_rp_tree.setColumnWidth(4, 120) # Mod Date
+        self.server_rp_tree.header().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.server_rp_tree.itemSelectionChanged.connect(self.on_server_pack_select)
-        layout.addWidget(self.server_rp_tree)
+
+        self.server_pack_type_tabs = QTabWidget()
+        self.server_pack_type_tabs.setDocumentMode(True)
+        self.server_pack_type_tabs.addTab(self.server_bp_tree, "行为包")
+        self.server_pack_type_tabs.addTab(self.server_rp_tree, "资源包")
+        self.server_pack_type_tabs.currentChanged.connect(self.on_server_pack_type_tab_changed)
+        layout.addWidget(self.server_pack_type_tabs, 1)
 
         buttons_layout = QHBoxLayout()
         self.refresh_server_packs_btn = QPushButton("刷新列表")
@@ -409,10 +491,15 @@ class PackManagerApp(QMainWindow):
         self.quick_add_server_pack_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DialogApplyButton))
         self.quick_add_server_pack_btn.clicked.connect(self.quick_add_selected_server_pack_to_world)
         buttons_layout.addWidget(self.quick_add_server_pack_btn)
+        self.audit_packs_btn = QPushButton("检查包完整性")
+        self.audit_packs_btn.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MessageBoxInformation))
+        self.audit_packs_btn.clicked.connect(self.audit_pack_integrity)
+        buttons_layout.addWidget(self.audit_packs_btn)
         layout.addLayout(buttons_layout)
 
         self.refresh_server_packs_btn.setEnabled(False)
         self.quick_add_server_pack_btn.setEnabled(False)
+        self.audit_packs_btn.setEnabled(False)
         
         return group
 
@@ -541,7 +628,8 @@ class PackManagerApp(QMainWindow):
         self.import_to_world_subdirs_check.setEnabled(False)
 
     def create_world_pack_management_section(self, parent_layout):
-        splitter = QSplitter(Qt.Orientation.Vertical)
+        pack_config_tabs = QTabWidget()
+        pack_config_tabs.setDocumentMode(True)
 
         behavior_group = QGroupBox("行为包 (world_behavior_packs.json)")
         behavior_layout = QVBoxLayout(behavior_group)
@@ -573,6 +661,7 @@ class PackManagerApp(QMainWindow):
         self.world_behavior_tree.setColumnWidth(0, 200) # Manifest Name
         self.world_behavior_tree.setColumnWidth(1, 250) # UUID
         self.world_behavior_tree.setColumnWidth(2, 80)  # Version
+        self.world_behavior_tree.header().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.world_behavior_tree.itemSelectionChanged.connect(lambda: self.on_world_pack_json_entry_select("behavior"))
         behavior_layout.addWidget(self.world_behavior_tree)
 
@@ -603,7 +692,7 @@ class PackManagerApp(QMainWindow):
         buttons_layout_bp.addWidget(self.world_behavior_clear_btn)
         edit_layout_bp.addLayout(buttons_layout_bp)
         behavior_layout.addWidget(edit_group_bp)
-        splitter.addWidget(behavior_group)
+        pack_config_tabs.addTab(behavior_group, "行为包配置")
 
         resource_group = QGroupBox("资源包 (world_resource_packs.json)")
         resource_layout = QVBoxLayout(resource_group)
@@ -631,6 +720,7 @@ class PackManagerApp(QMainWindow):
         self.world_resource_tree.setColumnWidth(0, 200) # Manifest Name
         self.world_resource_tree.setColumnWidth(1, 250) # UUID
         self.world_resource_tree.setColumnWidth(2, 80)  # Version
+        self.world_resource_tree.header().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.world_resource_tree.itemSelectionChanged.connect(lambda: self.on_world_pack_json_entry_select("resource"))
         resource_layout.addWidget(self.world_resource_tree)
 
@@ -661,8 +751,8 @@ class PackManagerApp(QMainWindow):
         buttons_layout_rp.addWidget(self.world_resource_clear_btn)
         edit_layout_rp.addLayout(buttons_layout_rp)
         resource_layout.addWidget(edit_group_rp)
-        splitter.addWidget(resource_group)
-        parent_layout.addWidget(splitter)
+        pack_config_tabs.addTab(resource_group, "资源包配置")
+        parent_layout.addWidget(pack_config_tabs, 1)
 
         self.world_behavior_save_btn.setEnabled(False)
         self.world_resource_save_btn.setEnabled(False)
@@ -693,6 +783,7 @@ class PackManagerApp(QMainWindow):
             self.server_root_path = dir_path
             self.server_root_display_edit.setText(dir_path) 
             self.server_root_label.setText(f"服务器根目录: {dir_path}")
+            self.server_root_label.setToolTip(dir_path)
             self.update_status(f"已加载服务器根目录: {dir_path}", "success")
 
             self.refresh_worlds_list()
@@ -825,6 +916,7 @@ class PackManagerApp(QMainWindow):
         self.refresh_world_packs_tree("resource")
 
         self.enable_all_world_specific_controls()
+        self.pack_audit_summary.setText(f"世界 {world_name} 已加载，尚未重新检查包配置。")
         self.update_status(f"已加载世界: {world_name}", "success")
         self.on_world_select()
 
@@ -957,6 +1049,7 @@ class PackManagerApp(QMainWindow):
         self.import_pack_btn.setEnabled(is_root_loaded)
         self.import_target_server_radio.setEnabled(is_root_loaded)
         self.refresh_server_packs_btn.setEnabled(is_root_loaded)
+        self.audit_packs_btn.setEnabled(is_root_loaded)
         self.restore_world_btn.setEnabled(is_root_loaded and os.path.exists(os.path.join(self.server_root_path, "worlds")))
 
         self.edit_server_properties_btn.setEnabled(is_root_loaded)
@@ -970,6 +1063,7 @@ class PackManagerApp(QMainWindow):
         self.import_pack_btn.setEnabled(False)
         self.import_target_server_radio.setEnabled(False)
         self.refresh_server_packs_btn.setEnabled(False)
+        self.audit_packs_btn.setEnabled(False)
         self.restore_world_btn.setEnabled(False)
         
         self.edit_server_properties_btn.setEnabled(False)
@@ -1115,6 +1209,199 @@ class PackManagerApp(QMainWindow):
         if self.loaded_world_name:
             self.refresh_world_packs_tree("behavior")
             self.refresh_world_packs_tree("resource")
+        self.pack_audit_summary.setText("包列表已刷新，尚未重新运行完整性检查。")
+
+
+    def audit_pack_integrity(self):
+        """检查服务器包清单和当前加载世界的包配置。"""
+        if not self.server_root_path:
+            QMessageBox.information(self, "完整性检查", "请先加载服务器根目录。")
+            return
+
+        issues = []
+        pack_records = []
+        id_occurrences = {}
+        dependency_records = []
+        scanned_count = 0
+        pack_dirs = {
+            "behavior": os.path.join(self.server_root_path, "behavior_packs"),
+            "resource": os.path.join(self.server_root_path, "resource_packs"),
+        }
+        type_labels = {"behavior": "行为包", "resource": "资源包"}
+
+        def add_issue(category, location, detail):
+            issues.append(f"[{category}] {location}：{detail}")
+
+        def parse_uuid(value):
+            try:
+                return str(uuid.UUID(str(value))).lower()
+            except (ValueError, TypeError, AttributeError):
+                return None
+
+        def valid_version(value):
+            return (isinstance(value, list) and len(value) == 3 and
+                    all(type(part) is int and part >= 0 for part in value))
+
+        for pack_type, pack_dir in pack_dirs.items():
+            if not os.path.isdir(pack_dir):
+                add_issue("目录缺失", type_labels[pack_type], f"未找到 {os.path.basename(pack_dir)} 文件夹")
+                continue
+            try:
+                with os.scandir(pack_dir) as scan_entries:
+                    entries = sorted(scan_entries, key=lambda entry: entry.name.lower())
+                for entry in entries:
+                    if not entry.is_dir(follow_symlinks=False):
+                        continue
+                    scanned_count += 1
+                    manifest_path = os.path.join(entry.path, "manifest.json")
+                    location = f"{type_labels[pack_type]}/{entry.name}"
+                    if not os.path.isfile(manifest_path):
+                        add_issue("缺少清单", location, "找不到 manifest.json")
+                        continue
+                    try:
+                        with open(manifest_path, "r", encoding="utf-8-sig") as manifest_file:
+                            manifest = json.load(manifest_file)
+                    except Exception as error:
+                        add_issue("清单无法读取", location, str(error))
+                        continue
+
+                    if not isinstance(manifest, dict):
+                        add_issue("清单格式错误", location, "manifest.json 顶层必须是对象")
+                        continue
+                    header = manifest.get("header")
+                    if not isinstance(header, dict):
+                        add_issue("清单格式错误", location, "缺少有效的 header 对象")
+                        continue
+                    header_version = header.get("version")
+                    if not valid_version(header_version):
+                        add_issue("版本无效", location, "header.version 应为三个非负整数，例如 [1, 0, 0]")
+
+                    pack_id = parse_uuid(header.get("uuid"))
+                    if not pack_id:
+                        add_issue("UUID 无效", location, "header.uuid 缺失或格式不正确")
+                    else:
+                        record = {
+                            "id": pack_id, "type": pack_type, "location": location,
+                            "version": header_version,
+                        }
+                        pack_records.append(record)
+                        id_occurrences.setdefault(pack_id, []).append(record)
+
+                    dependencies = manifest.get("dependencies", [])
+                    if not isinstance(dependencies, list):
+                        add_issue("依赖格式错误", location, "dependencies 必须是列表")
+                    else:
+                        for dependency in dependencies:
+                            if not isinstance(dependency, dict) or "uuid" not in dependency:
+                                continue
+                            dependency_id = parse_uuid(dependency.get("uuid"))
+                            if not dependency_id:
+                                add_issue("依赖 UUID 无效", location, f"依赖项 UUID 格式不正确：{dependency.get('uuid')}")
+                            else:
+                                dependency_records.append((location, dependency_id))
+            except OSError as error:
+                add_issue("目录读取失败", pack_dir, str(error))
+
+        for pack_id, records in id_occurrences.items():
+            if len(records) > 1:
+                locations = "、".join(record["location"] for record in records)
+                add_issue("重复 UUID", pack_id, f"同时出现在：{locations}")
+
+        installed_ids = set(id_occurrences)
+        for source, dependency_id in dependency_records:
+            if dependency_id not in installed_ids:
+                add_issue("依赖包缺失", source, f"依赖的包 UUID {dependency_id} 未安装在服务器")
+
+        if self.loaded_world_name:
+            records_by_type = {
+                pack_type: {record["id"]: record for record in pack_records if record["type"] == pack_type}
+                for pack_type in pack_dirs
+            }
+            for pack_type in pack_dirs:
+                config = getattr(self, f"world_{pack_type}_packs_data", [])
+                if not isinstance(config, list):
+                    add_issue("世界配置格式错误", f"{self.loaded_world_name}/{pack_type}", "包配置必须是 JSON 列表")
+                    continue
+                seen_world_ids = set()
+                for index, item in enumerate(config, 1):
+                    location = f"{self.loaded_world_name}/{type_labels[pack_type]} 第 {index} 项"
+                    if not isinstance(item, dict):
+                        add_issue("世界配置格式错误", location, "条目必须是对象")
+                        continue
+                    pack_id = parse_uuid(item.get("pack_id"))
+                    if not pack_id:
+                        add_issue("世界配置 UUID 无效", location, f"pack_id 格式不正确：{item.get('pack_id')}")
+                        continue
+                    if pack_id in seen_world_ids:
+                        add_issue("世界配置重复", location, f"UUID {pack_id} 重复启用")
+                    seen_world_ids.add(pack_id)
+
+                    installed_pack = records_by_type[pack_type].get(pack_id)
+                    if not installed_pack:
+                        other_type = next((candidate for candidate in pack_dirs
+                                           if candidate != pack_type and pack_id in records_by_type[candidate]), None)
+                        if other_type:
+                            add_issue("包类型不匹配", location, f"该 UUID 安装为{type_labels[other_type]}，当前配置要求{type_labels[pack_type]}")
+                        else:
+                            add_issue("世界引用缺失", location, f"服务器中未找到包 UUID {pack_id}")
+                        continue
+
+                    configured_version = item.get("version")
+                    if not valid_version(configured_version):
+                        add_issue("世界配置版本无效", location, "version 应为三个非负整数")
+                    elif valid_version(installed_pack["version"]) and configured_version != installed_pack["version"]:
+                        add_issue("版本不匹配", location,
+                                  f"配置为 {'.'.join(map(str, configured_version))}，服务器包为 {'.'.join(map(str, installed_pack['version']))}")
+
+        if issues:
+            summary = f"检查完成：扫描 {scanned_count} 个包文件夹，发现 {len(issues)} 个问题。"
+        else:
+            summary = f"检查通过：扫描 {scanned_count} 个包文件夹，未发现清单或世界配置问题。"
+        if self.loaded_world_name:
+            summary += f" 已检查世界：{self.loaded_world_name}。"
+        else:
+            summary += " 加载一个世界后可同时检查该世界的包配置。"
+
+        self.pack_audit_summary.setText(summary)
+        self.update_status(summary, "warning" if issues else "success")
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle("包完整性检查报告")
+        dialog.resize(760, 540)
+        dialog_layout = QVBoxLayout(dialog)
+        summary_label = QLabel(summary)
+        summary_label.setWordWrap(True)
+        dialog_layout.addWidget(summary_label)
+        report_text = QTextEdit()
+        report_text.setReadOnly(True)
+        clean_report = ("未发现问题。服务器包清单和已加载世界的包引用均正常。"
+                        if self.loaded_world_name else "未发现服务器包清单问题。加载世界后可检查世界包配置。")
+        report_text.setPlainText("\n".join(issues) if issues else clean_report)
+        dialog_layout.addWidget(report_text, 1)
+        action_layout = QHBoxLayout()
+        export_btn = QPushButton("导出报告")
+        export_btn.clicked.connect(lambda: self._export_audit_report(summary, issues))
+        action_layout.addWidget(export_btn)
+        action_layout.addStretch(1)
+        close_btn = QPushButton("关闭")
+        close_btn.clicked.connect(dialog.accept)
+        action_layout.addWidget(close_btn)
+        dialog_layout.addLayout(action_layout)
+        dialog.exec()
+
+    def _export_audit_report(self, summary, issues):
+        """将最近一次完整性检查结果写入文本文件。"""
+        default_name = f"bedrock_pack_audit_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
+        file_path, _ = QFileDialog.getSaveFileName(self, "导出检查报告", default_name, "文本文件 (*.txt)")
+        if not file_path:
+            return
+        try:
+            with open(file_path, "w", encoding="utf-8") as report_file:
+                report_file.write(summary + "\n\n")
+                report_file.write("\n".join(issues) if issues else "未发现问题。")
+            self.update_status(f"检查报告已导出：{os.path.basename(file_path)}", "success")
+        except OSError as error:
+            QMessageBox.critical(self, "导出失败", f"无法保存检查报告：{error}")
 
 
     def on_server_pack_select(self):
@@ -1123,6 +1410,14 @@ class PackManagerApp(QMainWindow):
         has_selection = bp_selected or rp_selected
         
         self.quick_add_server_pack_btn.setEnabled(has_selection and bool(self.loaded_world_name))
+
+    def on_server_pack_type_tab_changed(self, index):
+        """切换包类型时清除隐藏列表的选择，避免快速添加错类型。"""
+        if index == 0:
+            self.server_rp_tree.clearSelection()
+        else:
+            self.server_bp_tree.clearSelection()
+        self.on_server_pack_select()
 
 
     def quick_add_selected_server_pack_to_world(self):
@@ -1496,6 +1791,7 @@ class PackManagerApp(QMainWindow):
             with open(json_path, 'w', encoding='utf-8') as f:
                 json.dump(data, f, indent=2, ensure_ascii=False) 
             self.update_status(f"世界 {pack_type} 包JSON文件已保存.", "success")
+            self.pack_audit_summary.setText("世界包配置已修改，请重新运行完整性检查。")
             file_status_label = getattr(self, f"world_{pack_type}_file_status")
             if file_status_label.text() != "JSON已加载":
                  file_status_label.setText("JSON已加载")
@@ -1674,18 +1970,11 @@ class PackManagerApp(QMainWindow):
             QMessageBox.critical(self, "错误", f"导入 {pack_type} 包配置时发生未知错误: {str(e)}")
 
     def toggle_dark_mode(self):
-        if self.dark_mode_btn.isChecked():
-            QApplication.instance().setPalette(self.dark_palette)
-            self.dark_mode_btn.setText("切换浅色模式")
-            current_message = self.status_bar.currentMessage()
-            if current_message: 
-                self.update_status(current_message, "info") 
-        else:
-            QApplication.instance().setPalette(self.light_palette) 
-            self.dark_mode_btn.setText("切换深色模式")
-            current_message = self.status_bar.currentMessage()
-            if current_message:
-                self.update_status(current_message, "info")
+        self.settings.setValue("darkMode", self.dark_mode_btn.isChecked())
+        self.apply_theme()
+        current_message = self.status_bar.currentMessage()
+        if current_message:
+            self.update_status(current_message, "info")
         
 
     def update_server_controls_state(self):
@@ -2022,6 +2311,7 @@ class PackManagerApp(QMainWindow):
             self.settings.setValue("lastServerPath", self.server_root_path)
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("windowState", self.saveState())
+        self.settings.setValue("workspaceTab", self.workspace_tabs.currentIndex())
         
         if self.server_process and self.server_process.state() != QProcess.ProcessState.NotRunning:
             reply = QMessageBox.question(self, "服务器运行中",
